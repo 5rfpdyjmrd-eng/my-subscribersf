@@ -1,0 +1,260 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<title>نظام المشتركين والسحب - محسّن</title>
+
+<!-- إعدادات PWA للايباد -->
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="نظام المشتركين">
+<link rel="apple-touch-icon" href="icon.png">
+
+<style>
+html, body { margin:0; padding:0; height:100%; width:100%; background:#f0f0f0; font-family:sans-serif; }
+body { padding:20px; box-sizing:border-box; }
+.card { background:white; padding:20px; border-radius:10px; max-width:1000px; margin:auto; box-shadow:0 0 10px rgba(0,0,0,0.1); }
+input, button { padding:12px; font-size:16px; border-radius:5px; border:1px solid #ccc; }
+button { cursor:pointer; margin:5px 0; }
+.title { text-align:center; font-size:24px; margin-bottom:15px; }
+.row { display:grid; grid-template-columns:50px 150px 120px 120px 200px 120px 80px; gap:5px; padding:8px; border-bottom:1px solid #ddd; align-items:center; }
+.row.green { background:#c8ffcb; }
+.row.red { background:#ffcccc; }
+#search { width:100%; margin-bottom:10px; }
+.subRow { display:grid; grid-template-columns: 150px 100px 120px 120px 80px; gap:5px; padding:8px; border-bottom:1px solid #ddd; align-items:center; }
+button.delete { background:#ff4d4d; color:white; border:none; }
+button.edit { background:#4CAF50; color:white; border:none; }
+button.add { background:#2196F3; color:white; border:none; }
+h3 span { color:#333; }
+</style>
+</head>
+<body>
+
+<!-- صفحة تسجيل الدخول -->
+<div id="login" class="card">
+<h2 class="title">تسجيل الدخول</h2>
+<input id="phone" placeholder="رقم الدخول">
+<input id="pass" type="password" placeholder="كلمة السر">
+<button class="add" onclick="login()">دخول</button>
+</div>
+
+<!-- القائمة الرئيسية -->
+<div id="menu" class="card" style="display:none;">
+<h2 class="title">القائمة</h2>
+<button class="add" onclick="openSubscribers()">المشتركين</button>
+<button class="add" onclick="openWithdraw()">السحب</button>
+</div>
+
+<!-- صفحة المشتركين -->
+<div id="subscribers" class="card" style="display:none;">
+<h2 class="title">المشتركين</h2>
+<input id="search" placeholder="بحث عن اسم أو رقم..." oninput="searchUsers()">
+<div id="fields"></div>
+<button class="add" onclick="addField()">إضافة مشترك جديد</button>
+<h3>المجموع الكلي: <span id="total">0</span></h3>
+<button onclick="backMenu()">رجوع</button>
+</div>
+
+<!-- صفحة السحب -->
+<div id="withdraw" class="card" style="display:none;">
+<h2 class="title">السحب</h2>
+<div id="withdrawTypes"></div>
+<button class="add" onclick="addWithdrawType('عمال')">إضافة عملية سحب عمال</button>
+<button class="add" onclick="addWithdrawType('منزل')">إضافة عملية سحب منزل</button>
+<button class="add" onclick="addWithdrawType('خاص')">إضافة عملية سحب خاص</button>
+<button class="add" onclick="addWithdrawType('مولد')">إضافة عملية سحب مولد</button>
+<h3>المجموع لكل نوع يظهر بجانب كل نوع</h3>
+<button onclick="backMenu()">رجوع</button>
+</div>
+
+<script>
+/* ------------------ بيانات محلية ------------------ */
+let subscribers = JSON.parse(localStorage.getItem("subscribers") || "[]");
+let withdraws = JSON.parse(localStorage.getItem("withdraws") || "{}");
+let count = subscribers.length;
+let withdrawCount = { "عمال":0, "منزل":0, "خاص":0, "مولد":0 };
+["عمال","منزل","خاص","مولد"].forEach(type=>{
+    withdrawCount[type] = (withdraws[type]) ? withdraws[type].length : 0;
+});
+
+/* تسجيل الدخول */
+function login() {
+    document.getElementById("login").style.display="none";
+    document.getElementById("menu").style.display="block";
+}
+
+/* رجوع للقائمة */
+function backMenu() {
+    document.getElementById("subscribers").style.display="none";
+    document.getElementById("withdraw").style.display="none";
+    document.getElementById("menu").style.display="block";
+}
+
+/* ------------------ المشتركين ------------------ */
+function openSubscribers() {
+    document.getElementById("menu").style.display="none";
+    document.getElementById("subscribers").style.display="block";
+    document.getElementById("fields").innerHTML="";
+    subscribers.forEach(s=>renderSubscriber(s));
+}
+
+function addField() {
+    count++;
+    let sub = {id:count,name:"",number:"",amp:"",notes:"",money:""};
+    subscribers.push(sub);
+    saveSubscribers();
+    renderSubscriber(sub);
+}
+
+function renderSubscriber(sub){
+    let row = document.createElement("div");
+    row.className="row";
+    row.dataset.id=sub.id;
+    row.innerHTML = `
+    <span class="num">${sub.id}</span>
+    <input class="name" placeholder="اسم المشترك" value="${sub.name}">
+    <input class="number" placeholder="رقم المشترك" value="${sub.number}">
+    <input class="amp" placeholder="عدد الأمبير" value="${sub.amp}">
+    <input class="notes" placeholder="ملاحظات" value="${sub.notes}">
+    <input class="money" type="number" placeholder="المبلغ" value="${sub.money}">
+    <button class="edit" onclick="editRow(this)">تعديل</button>
+    <button class="delete" onclick="deleteSubscriber(this)">حذف</button>
+    `;
+    document.getElementById("fields").appendChild(row);
+    colorizeRow(row.querySelector(".money"));
+    calcTotal();
+}
+
+function editRow(btn){
+    let row = btn.parentElement;
+    let inputs = row.querySelectorAll("input");
+    if(btn.innerText==="تعديل"){
+        inputs.forEach(i=>i.disabled=false);
+        btn.innerText="حفظ";
+    } else {
+        inputs.forEach(i=>i.disabled=true);
+        btn.innerText="تعديل";
+        saveSubscriber(row);
+    }
+}
+
+function deleteSubscriber(btn){
+    if(!confirm("هل تريد حذف هذا المشترك؟")) return;
+    let row = btn.parentElement;
+    let id = Number(row.dataset.id);
+    subscribers = subscribers.filter(s=>s.id!==id);
+    row.remove();
+    saveSubscribers();
+    calcTotal();
+}
+
+function colorizeRow(inp){
+    let row = inp.parentElement;
+    let val = inp.value.trim();
+    row.classList.remove("green","red");
+    if(val!=="" && Number(val)>0) row.classList.add("green");
+    if(val==0) row.classList.add("red");
+}
+
+function calcTotal(){
+    let total = 0;
+    document.querySelectorAll(".money").forEach(m=>{
+        if(m.value.trim()!=="") total+=Number(m.value);
+    });
+    document.getElementById("total").innerText=total;
+}
+
+function searchUsers(){
+    let text = document.getElementById("search").value.toLowerCase();
+    document.querySelectorAll(".row").forEach(r=>{
+        let name = r.querySelector(".name").value.toLowerCase();
+        let number = r.querySelector(".number").value.toLowerCase();
+        r.style.display = (name.includes(text) || number.includes(text)) ? "grid" : "none";
+    });
+}
+
+function saveSubscribers(){
+    localStorage.setItem("subscribers",JSON.stringify(subscribers));
+}
+
+function saveSubscriber(row){
+    let id = Number(row.dataset.id);
+    let sub = subscribers.find(s=>s.id===id);
+    let inputs = row.querySelectorAll("input");
+    sub.name = inputs[0].value;
+    sub.number = inputs[1].value;
+    sub.amp = inputs[2].value;
+    sub.notes = inputs[3].value;
+    sub.money = inputs[4].value;
+    colorizeRow(inputs[4]);
+    saveSubscribers();
+    calcTotal();
+}
+
+/* ------------------ السحب ------------------ */
+function openWithdraw() {
+    document.getElementById("menu").style.display="none";
+    document.getElementById("withdraw").style.display="block";
+    let container = document.getElementById("withdrawTypes");
+    container.innerHTML="";
+    ["عمال","منزل","خاص","مولد"].forEach(type=>{
+        let div = document.createElement("div");
+        div.id = type+"Box";
+        div.innerHTML = `<h3>${type} - المجموع: <span id="${type}Total">0</span></h3>`;
+        container.appendChild(div);
+        withdraws[type] = withdraws[type] || [];
+        withdraws[type].forEach(w=>renderWithdraw(type,w));
+        calcWithdraw(type);
+    });
+}
+
+function addWithdrawType(type){
+    let w = {number:"",amount:"",note:""};
+    withdraws[type] = withdraws[type] || [];
+    withdraws[type].push(w);
+    renderWithdraw(type,w);
+    saveWithdraw();
+}
+
+function renderWithdraw(type,w){
+    let container = document.getElementById(type+"Box");
+    let row = document.createElement("div");
+    row.className="subRow";
+    row.innerHTML = `
+    <input class="wNumber" placeholder="رقم العملية" value="${w.number}">
+    <input class="wAmount" type="number" placeholder="المبلغ" value="${w.amount}" oninput="calcWithdraw('${type}',this)">
+    <input class="wNote" placeholder="ملاحظة" value="${w.note}">
+    <button class="delete" onclick="deleteWithdraw(this,'${type}')">حذف</button>
+    `;
+    container.appendChild(row);
+}
+
+function deleteWithdraw(btn,type){
+    if(!confirm("هل تريد حذف هذه العملية؟")) return;
+    let row = btn.parentElement;
+    let index = Array.from(row.parentElement.children).indexOf(row)-0;
+    withdraws[type].splice(index,1);
+    row.remove();
+    calcWithdraw(type);
+    saveWithdraw();
+}
+
+function calcWithdraw(type){
+    let total=0;
+    let container = document.getElementById(type+"Box");
+    container.querySelectorAll(".wAmount").forEach((i,j)=>{
+        let val = i.value.trim();
+        withdraws[type][j].amount = val;
+        if(val!=="") total+=Number(val);
+    });
+    document.getElementById(type+"Total").innerText = total;
+    saveWithdraw();
+}
+
+function saveWithdraw(){
+    localStorage.setItem("withdraws",JSON.stringify(withdraws));
+}
+</script>
+
+</body>
+</html>
